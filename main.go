@@ -16,6 +16,7 @@ import (
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/spf13/cobra"
+	"github.com/zdz1715/appversion"
 )
 
 var errUserCanceled = errors.New("user canceled")
@@ -107,8 +108,22 @@ func newRootCmd(app *cliApp) *cobra.Command {
 
 	rootCmd.AddCommand(newLoginCmd(app))
 	rootCmd.AddCommand(newSetupCmd(app))
+	rootCmd.AddCommand(newVersionCmd())
 
 	return rootCmd
+}
+
+func newVersionCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:           "version",
+		Short:         "查看当前版本号",
+		Args:          cobra.NoArgs,
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		Run: func(cmd *cobra.Command, _ []string) {
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), appversion.Get().String())
+		},
+	}
 }
 
 func newLoginCmd(app *cliApp) *cobra.Command {

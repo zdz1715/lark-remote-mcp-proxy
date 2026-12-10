@@ -1327,3 +1327,18 @@ func TestBridgeDetailedLoggingAndConcurrentRequests(t *testing.T) {
 		}
 	}
 }
+
+func TestVersionCommand(t *testing.T) {
+	var stdout bytes.Buffer
+	cmd := newRootCmd(defaultCLIApp())
+	cmd.SetOut(&stdout)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"version"})
+	if err := cmd.ExecuteContext(context.Background()); err != nil {
+		t.Fatalf("version command failed: %v", err)
+	}
+	got := strings.TrimSpace(stdout.String())
+	if got == "" || strings.Contains(got, "\n") {
+		t.Fatalf("expected single-line version string, got: %q", stdout.String())
+	}
+}

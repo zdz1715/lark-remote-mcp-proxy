@@ -8,6 +8,7 @@ require (
 	charm.land/lipgloss/v2 v2.0.1
 	github.com/nexuer/log v1.0.2
 	github.com/spf13/cobra v1.10.2
+	github.com/zdz1715/appversion v0.0.0-20250220011215-30fc58519010
 )
 
 require (
