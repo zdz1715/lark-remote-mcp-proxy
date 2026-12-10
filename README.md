@@ -17,11 +17,10 @@
 
 ## 安装
 
-1. 安装 Go 1.25 或更高版本（下载地址：[go.dev/dl](https://go.dev/dl/)），并确保 Go 可执行目录已加入 `PATH`：
+1. 安装 Go 1.25 或更高版本（下载地址：[go.dev/dl](https://go.dev/dl/)），并确保 Go 可执行目录已加入系统 `PATH`（按自己使用的 Shell 将下面这行写入 `~/.zshrc` / `~/.bashrc` / `~/.profile` 并重新加载）：
 
    ```bash
-   echo 'export PATH="$(go env GOPATH)/bin:$PATH"' >> ~/.zshrc
-   source ~/.zshrc
+   export PATH="$(go env GOPATH)/bin:$PATH"
    ```
 
 2. 通过 `go install` 安装：

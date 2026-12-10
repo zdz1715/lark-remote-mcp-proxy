@@ -1342,3 +1342,25 @@ func TestVersionCommand(t *testing.T) {
 		t.Fatalf("expected single-line version string, got: %q", stdout.String())
 	}
 }
+
+func TestResolveClientCommand(t *testing.T) {
+	inPath := func(name string) (string, error) {
+		if name == mcpServerName {
+			return "/Users/test/go/bin/lark-remote-mcp-proxy", nil
+		}
+		return "", os.ErrNotExist
+	}
+	notInPath := func(string) (string, error) {
+		return "", os.ErrNotExist
+	}
+
+	// Installed in PATH -> write command name only.
+	if got := resolveClientCommand("/Users/test/go/bin/lark-remote-mcp-proxy", inPath); got != mcpServerName {
+		t.Fatalf("expected %q when in PATH, got %q", mcpServerName, got)
+	}
+	// Not in PATH (e.g. local debug build / go run) -> fall back to absolute path.
+	localBin := "/Users/test/work/lark-remote-mcp-proxy"
+	if got := resolveClientCommand(localBin, notInPath); got != localBin {
+		t.Fatalf("expected %q when not in PATH, got %q", localBin, got)
+	}
+}

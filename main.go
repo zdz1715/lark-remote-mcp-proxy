@@ -221,10 +221,11 @@ func newSetupCmd(app *cliApp) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("获取当前可执行文件路径失败: %w", err)
 			}
+			command := resolveClientCommand(execPath, app.lookPath)
 
 			res, err := SyncClients(SyncOptions{
 				HomeDir:    homeDir,
-				Executable: execPath,
+				Executable: command,
 				Candidates: detected,
 				Selected:   selectedClients,
 			})
@@ -324,6 +325,15 @@ func normalizeAbortErr(err error) error {
 		return errUserCanceled
 	}
 	return err
+}
+
+func resolveClientCommand(execPath string, lookPath func(string) (string, error)) string {
+	if lookPath != nil {
+		if resolved, err := lookPath(mcpServerName); err == nil && strings.TrimSpace(resolved) != "" {
+			return mcpServerName
+		}
+	}
+	return execPath
 }
 
 func isInteractiveTerminal() bool {
