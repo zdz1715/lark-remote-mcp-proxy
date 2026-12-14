@@ -99,18 +99,37 @@ function Invoke-Install {
     }
     Write-Host "OK: Platform detected: windows_$arch"
 
-    # 2. Resolve Version
+    # 2. Resolve Version (via releases/latest redirect to avoid GitHub API rate limits)
+    $curlExe = Get-Command curl.exe -ErrorAction SilentlyContinue
     if ([string]::IsNullOrWhiteSpace($version)) {
         Write-Host "Querying latest release..."
+        $latestUrl = ""
         try {
-            $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers @{ "User-Agent" = $appName }
-            $version = $release.tag_name
+            if ($null -ne $curlExe) {
+                $latestUrl = (& $curlExe.Source -fsSL -o NUL -w "%{url_effective}" "https://github.com/$repo/releases/latest").Trim()
+                if ($LASTEXITCODE -ne 0) {
+                    throw "curl.exe exited with code $LASTEXITCODE"
+                }
+            } else {
+                $req = [System.Net.HttpWebRequest]::Create("https://github.com/$repo/releases/latest")
+                $req.AllowAutoRedirect = $false
+                $req.UserAgent = $appName
+                $resp = $req.GetResponse()
+                try {
+                    $latestUrl = $resp.Headers["Location"]
+                } finally {
+                    $resp.Close()
+                }
+            }
         } catch {
-            Fail-Install "Fatal: Failed to query latest release from GitHub API. Check network/proxy or set `$env:VERSION. Details: $_"
+            Fail-Install "Fatal: Failed to resolve latest release from GitHub. Check network/proxy or set `$env:VERSION. Details: $_"
             return
         }
+        if ($latestUrl -match "/releases/tag/([^/?#]+)") {
+            $version = $Matches[1]
+        }
         if ([string]::IsNullOrWhiteSpace($version)) {
-            Fail-Install "Fatal: Could not parse latest release tag from GitHub API."
+            Fail-Install "Fatal: Could not determine latest release tag from $latestUrl."
             return
         }
     }
@@ -136,7 +155,6 @@ function Invoke-Install {
     $checksumsPath = Join-Path $stagingDir "checksums.txt"
 
     Write-Host "Downloading $archiveName..."
-    $curlExe = Get-Command curl.exe -ErrorAction SilentlyContinue
     try {
         if ($null -ne $curlExe) {
             & $curlExe.Source -fL --progress-bar -o $archivePath $archiveUrl

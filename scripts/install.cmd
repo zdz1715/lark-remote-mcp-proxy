@@ -76,30 +76,17 @@ if /i "!CPU_ARCH!"=="AMD64" (
 )
 echo OK: Platform detected: windows_!ARCH!
 
-REM 2. Resolve Version
+REM 2. Resolve Version (via releases/latest redirect to avoid GitHub API rate limits)
 if "!REQ_VERSION!"=="" (
     echo Querying latest release...
-    set "RELEASE_JSON=!TEMP!\!APP_NAME!-release-!RANDOM!.json"
-    curl -fsSL -H "User-Agent: !APP_NAME!" "https://api.github.com/repos/!REPO!/releases/latest" -o "!RELEASE_JSON!"
-    if !ERRORLEVEL! neq 0 (
-        echo Fatal: Failed to query latest release from GitHub API. Check network/proxy or set VERSION. >&2
-        if exist "!RELEASE_JSON!" del /f /q "!RELEASE_JSON!" >nul 2>&1
-        exit /b 1
-    )
-    set "TAG_FILE=!TEMP!\!APP_NAME!-tag-!RANDOM!.txt"
-    findstr /c:"\"tag_name\":" "!RELEASE_JSON!" > "!TAG_FILE!" 2>nul
-    set "RAW_LINE="
-    set /p RAW_LINE=<"!TAG_FILE!"
-    del /f /q "!TAG_FILE!" "!RELEASE_JSON!" >nul 2>&1
-    if defined RAW_LINE (
-        set "CLEAN_LINE=!RAW_LINE: =!"
-        set "CLEAN_LINE=!CLEAN_LINE:*"tag_name":"=!"
-        set "CLEAN_LINE=!CLEAN_LINE:"= !"
-        for /f "tokens=1" %%A in ("!CLEAN_LINE!") do set "REQ_VERSION=%%A"
-        set "REQ_VERSION=!REQ_VERSION:,=!"
+    set "LATEST_URL="
+    for /f "usebackq delims=" %%U in (`curl -fsSL -o NUL -w "%%{url_effective}" "https://github.com/!REPO!/releases/latest" 2^>nul`) do set "LATEST_URL=%%U"
+    if defined LATEST_URL (
+        set "TAG_PART=!LATEST_URL:*/releases/tag/=!"
+        if not "!TAG_PART!"=="!LATEST_URL!" set "REQ_VERSION=!TAG_PART!"
     )
     if "!REQ_VERSION!"=="" (
-        echo Fatal: Failed to parse latest release tag from GitHub API. >&2
+        echo Fatal: Failed to resolve latest release from GitHub. Check network/proxy or set VERSION. >&2
         exit /b 1
     )
 )

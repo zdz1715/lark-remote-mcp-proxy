@@ -91,14 +91,6 @@ else
     exit 1
 fi
 
-fetch_text() {
-    if [ "$DOWNLOADER" = "curl" ]; then
-        curl -fsSL "$1"
-    else
-        wget -q -O - "$1"
-    fi
-}
-
 download_file() {
     local src="$1"
     local dst="$2"
@@ -119,23 +111,26 @@ download_with_progress() {
     fi
 }
 
-parse_json_key() {
-    local payload="$1"
-    local key="$2"
-    printf '%s\n' "$payload" | sed -n 's/.*"'"$key"'"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1
+resolve_latest_version() {
+    local latest_url=""
+    if [ "$DOWNLOADER" = "curl" ]; then
+        latest_url="$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest" 2>/dev/null || true)"
+    else
+        latest_url="$(wget --max-redirect=0 -S "https://github.com/${REPO}/releases/latest" 2>&1 | sed -n 's/^[[:space:]]*[Ll]ocation:[[:space:]]*//p' | tr -d '\r' | head -n 1 || true)"
+    fi
+    case "$latest_url" in
+        */releases/tag/*)
+            printf '%s\n' "${latest_url##*/releases/tag/}"
+            ;;
+    esac
 }
 
 version="$REQUESTED_VERSION"
 if [ -z "$version" ]; then
     echo "⠋ Querying latest release..."
-    release_json="$(fetch_text "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null || true)"
-    if [ -z "$release_json" ]; then
-        echo "Fatal: Could not query latest release from GitHub API. Check network/proxy or pass --version <tag>." >&2
-        exit 1
-    fi
-    version="$(parse_json_key "$release_json" "tag_name")"
+    version="$(resolve_latest_version)"
     if [ -z "$version" ]; then
-        echo "Fatal: Failed to parse latest release tag from GitHub API." >&2
+        echo "Fatal: Could not resolve latest release from GitHub. Check network/proxy or pass --version <tag>." >&2
         exit 1
     fi
 fi
