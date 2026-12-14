@@ -18,19 +18,17 @@
 ## 安装
 
 ### 方式一：一键安装（推荐）
-
+#### macOS / Linux
 ```bash
-# macOS / Linux（默认安装到 ~/.local/bin，支持 -d <路径> / -v <版本>）
 curl -fsSL https://raw.githubusercontent.com/zdz1715/lark-remote-mcp-proxy/main/scripts/install.sh | bash
 ```
-
+#### Windows 
+##### PowerShell
 ```powershell
-# Windows PowerShell（默认安装到 %LOCALAPPDATA%\Programs\lark-remote-mcp-proxy 并加入用户 Path，重开终端生效）
 irm https://raw.githubusercontent.com/zdz1715/lark-remote-mcp-proxy/main/scripts/install.ps1 | iex
 ```
-
+##### CMD
 ```cmd
-:: Windows CMD
 curl -fsSL https://raw.githubusercontent.com/zdz1715/lark-remote-mcp-proxy/main/scripts/install.cmd -o install.cmd && install.cmd && del install.cmd
 ```
 
