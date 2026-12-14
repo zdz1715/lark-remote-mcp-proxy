@@ -206,7 +206,7 @@ if not exist "!TARGET_DIR!" (
 
 copy /y "!EXTRACTED_BIN!" "!BINARY_PATH!" >nul
 if !ERRORLEVEL! neq 0 (
-    echo Write Error: Failed to write !BINARY_PATH! (is it currently running?). >&2
+    echo Write Error: Failed to write !BINARY_PATH!. Please close any running instance and retry. >&2
     rmdir /s /q "!STAGING_DIR!" >nul 2>&1
     exit /b 1
 )
@@ -216,17 +216,10 @@ rmdir /s /q "!STAGING_DIR!" >nul 2>&1
 echo OK: Installed !APP_NAME! !REQ_VERSION! to !BINARY_PATH!
 
 REM 6. Update User Path (via PowerShell to avoid setx 1024-char truncation)
-if "!NO_PATH!"=="0" (
-    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-        "$dir = '!TARGET_DIR!'.TrimEnd('\');" ^
-        "$p = [Environment]::GetEnvironmentVariable('Path', 'User');" ^
-        "$parts = if ($p) { $p.Split(';') | Where-Object { $_ } } else { @() };" ^
-        "if (-not ($parts | Where-Object { $_.TrimEnd('\').Equals($dir, [StringComparison]::OrdinalIgnoreCase) })) {" ^
-        "  $next = if ($p) { \"$p;$dir\" } else { $dir };" ^
-        "  [Environment]::SetEnvironmentVariable('Path', $next, 'User');" ^
-        "  Write-Host \"OK: Added $dir to user Path.\"" ^
-        "}"
-)
+if "!NO_PATH!"=="1" goto :skip_path
+set "LARK_MCP_TARGET_DIR=!TARGET_DIR!"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$d=$env:LARK_MCP_TARGET_DIR.TrimEnd('\'); $p=[Environment]::GetEnvironmentVariable('Path','User'); $a=if($p){$p.Split(';')|Where-Object{$_}}else{@()}; if(-not($a|Where-Object{$_.TrimEnd('\').Equals($d,[StringComparison]::OrdinalIgnoreCase)})){$n=if($p){$p+';'+$d}else{$d}; [Environment]::SetEnvironmentVariable('Path',$n,'User'); Write-Host ('OK: Added '+$d+' to user Path.')}"
+:skip_path
 
 echo.
 echo Next steps:
@@ -234,7 +227,7 @@ if "!NO_PATH!"=="1" (
     echo   "!BINARY_PATH!" login
     echo   "!BINARY_PATH!" setup
 ) else (
-    echo   (Restart your terminal for PATH changes to take effect)
+    echo   Restart your terminal if !APP_NAME! is not recognized yet.
     echo   !APP_NAME! login
     echo   !APP_NAME! setup
 )
