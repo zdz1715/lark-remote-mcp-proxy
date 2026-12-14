@@ -42,6 +42,7 @@ function Invoke-Install {
     $targetDir = if (-not [string]::IsNullOrWhiteSpace($env:INSTALL_DIR)) { $env:INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\$appName" }
     $version = if (-not [string]::IsNullOrWhiteSpace($env:VERSION)) { $env:VERSION } else { "" }
     $noPath = $false
+    $force = $false
 
     for ($i = 0; $i -lt $ScriptArgs.Count; $i++) {
         $arg = $ScriptArgs[$i]
@@ -67,12 +68,16 @@ function Invoke-Install {
             { $_ -eq "--no-path" -or $_ -eq "-NoPath" } {
                 $noPath = $true
             }
+            { $_ -eq "-f" -or $_ -eq "--force" -or $_ -eq "-Force" } {
+                $force = $true
+            }
             { $_ -eq "-h" -or $_ -eq "--help" } {
                 Write-Host "Usage: install.ps1 [options]"
                 Write-Host ""
                 Write-Host "Options:"
                 Write-Host "  -d, --dir <path>      Custom installation directory (default: %LOCALAPPDATA%\Programs\$appName)"
                 Write-Host "  -v, --version <tag>   Specific release version (e.g. v0.1.0; default: latest)"
+                Write-Host "  -f, --force           Force reinstall even if the target version is already installed"
                 Write-Host "  --no-path             Do not add the install directory to user Path"
                 Write-Host "  -h, --help            Display this help message"
                 $script:installExitCode = 0
@@ -134,6 +139,26 @@ function Invoke-Install {
         }
     }
     Write-Host "OK: Target version: $version"
+
+    $binaryPath = Join-Path $targetDir "$appName.exe"
+    if (Test-Path $binaryPath) {
+        $installedVersion = ""
+        try {
+            $installedVersion = (& $binaryPath version 2>$null | Select-Object -First 1)
+            if ($null -ne $installedVersion) { $installedVersion = $installedVersion.Trim() }
+        } catch {
+            $installedVersion = ""
+        }
+        if ($installedVersion -eq $version -and -not $force) {
+            Write-Host "OK: $appName $version is already installed at $binaryPath."
+            Write-Host "    Use --force to reinstall."
+            $script:installExitCode = 0
+            return
+        }
+        if (-not [string]::IsNullOrWhiteSpace($installedVersion)) {
+            Write-Host "Upgrading $appName ($installedVersion -> $version)..."
+        }
+    }
 
     $archiveBase = "${appName}_${version}_windows_${arch}"
     $archiveName = "${archiveBase}.zip"

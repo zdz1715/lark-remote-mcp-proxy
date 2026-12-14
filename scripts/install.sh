@@ -11,6 +11,7 @@ REPO="${REPO:-zdz1715/lark-remote-mcp-proxy}"
 APP_NAME="lark-remote-mcp-proxy"
 TARGET_DIR="${INSTALL_DIR:-$HOME/.local/bin}"
 REQUESTED_VERSION="${VERSION:-}"
+FORCE=false
 
 show_usage() {
     cat <<EOF
@@ -19,6 +20,7 @@ Usage: install.sh [options]
 Options:
   -d, --dir <path>        Specify a custom installation directory (default: \$HOME/.local/bin)
   -v, --version <tag>     Install a specific release version (e.g. v0.1.0; default: latest)
+  -f, --force             Force reinstall even if the target version is already installed
   -h, --help              Display this help message
 
 Environment variables:
@@ -45,6 +47,9 @@ while [ "$#" -gt 0 ]; do
             fi
             REQUESTED_VERSION="$2"
             shift
+            ;;
+        -f|--force)
+            FORCE=true
             ;;
         -h|--help)
             show_usage
@@ -137,6 +142,19 @@ fi
 
 echo "✓ Target version: ${version}"
 
+BINARY_PATH="${TARGET_DIR}/${APP_NAME}"
+if [ -x "$BINARY_PATH" ]; then
+    installed_version="$("$BINARY_PATH" version 2>/dev/null | head -n 1 | tr -d '\r' || true)"
+    if [ "$installed_version" = "$version" ] && [ "$FORCE" != true ]; then
+        echo "✓ ${APP_NAME} ${version} is already installed at ${BINARY_PATH}."
+        echo "  Use --force to reinstall."
+        exit 0
+    fi
+    if [ -n "$installed_version" ]; then
+        echo "⠋ Upgrading ${APP_NAME} (${installed_version} -> ${version})..."
+    fi
+fi
+
 archive_base="${APP_NAME}_${version}_${os}_${arch}"
 archive_name="${archive_base}.tar.gz"
 release_base_url="https://github.com/${REPO}/releases/download/${version}"
@@ -144,8 +162,10 @@ archive_url="${release_base_url}/${archive_name}"
 checksums_url="${release_base_url}/checksums.txt"
 
 STAGING_DIR="$(mktemp -d 2>/dev/null || mktemp -d -t "${APP_NAME}")"
+tmp_target=""
 cleanup() {
     rm -rf "${STAGING_DIR:-}" 2>/dev/null || true
+    rm -f "${tmp_target:-}" 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -203,17 +223,25 @@ if ! mkdir -p "$TARGET_DIR" 2>/dev/null; then
     exit 1
 fi
 
-BINARY_PATH="${TARGET_DIR}/${APP_NAME}"
-if ! cp "$extracted_binary" "$BINARY_PATH" 2>/dev/null; then
-    echo "Write Error: Permission denied writing ${BINARY_PATH}. Re-run with '--dir <writable_path>'." >&2
+# Write to a fresh temp file in TARGET_DIR and atomically rename so macOS Apple Silicon
+# gets a new inode (avoiding cached code-signature SIGKILL on in-place overwrite).
+tmp_target="${TARGET_DIR}/.${APP_NAME}.tmp.$$"
+if ! cp "$extracted_binary" "$tmp_target" 2>/dev/null; then
+    echo "Write Error: Permission denied writing to ${TARGET_DIR}. Re-run with '--dir <writable_path>'." >&2
     exit 1
 fi
 
-chmod +x "$BINARY_PATH" || echo "Warning: Could not set executable bit on ${BINARY_PATH}." >&2
+chmod +x "$tmp_target" || echo "Warning: Could not set executable bit on ${tmp_target}." >&2
 
 if [ "$os" = "darwin" ]; then
-    xattr -d com.apple.quarantine "$BINARY_PATH" 2>/dev/null || true
+    xattr -d com.apple.quarantine "$tmp_target" 2>/dev/null || true
 fi
+
+if ! mv -f "$tmp_target" "$BINARY_PATH" 2>/dev/null; then
+    echo "Write Error: Failed to replace ${BINARY_PATH}. Re-run with '--dir <writable_path>'." >&2
+    exit 1
+fi
+tmp_target=""
 
 echo "✓ Installed ${APP_NAME} ${version} to ${BINARY_PATH}"
 

@@ -6,6 +6,7 @@ if not defined REPO set "REPO=zdz1715/lark-remote-mcp-proxy"
 set "CUSTOM_DIR=%INSTALL_DIR%"
 set "REQ_VERSION=%VERSION%"
 set "NO_PATH=0"
+set "FORCE=0"
 
 :parse_args
 if "%~1"=="" goto :args_done
@@ -15,6 +16,16 @@ if /i "%~1"=="-v" goto :handle_ver
 if /i "%~1"=="--version" goto :handle_ver
 if /i "%~1"=="--no-path" (
     set "NO_PATH=1"
+    shift
+    goto :parse_args
+)
+if /i "%~1"=="-f" (
+    set "FORCE=1"
+    shift
+    goto :parse_args
+)
+if /i "%~1"=="--force" (
+    set "FORCE=1"
     shift
     goto :parse_args
 )
@@ -49,6 +60,7 @@ echo.
 echo Options:
 echo   -d, --dir ^<path^>      Custom installation directory (default: %%LOCALAPPDATA%%\Programs\%APP_NAME%)
 echo   -v, --version ^<tag^>   Specific release version (e.g. v0.1.0; default: latest)
+echo   -f, --force           Force reinstall even if the target version is already installed
 echo   --no-path             Do not add the install directory to user Path
 echo   -h, --help            Display this help message
 exit /b 0
@@ -91,6 +103,23 @@ if "!REQ_VERSION!"=="" (
     )
 )
 echo OK: Target version: !REQ_VERSION!
+
+if exist "!BINARY_PATH!" (
+    set "INSTALLED_VER="
+    for /f "usebackq delims=" %%V in (`"!BINARY_PATH!" version 2^>nul`) do (
+        if not defined INSTALLED_VER set "INSTALLED_VER=%%V"
+    )
+    if /i "!INSTALLED_VER!"=="!REQ_VERSION!" (
+        if "!FORCE!"=="0" (
+            echo OK: !APP_NAME! !REQ_VERSION! is already installed at !BINARY_PATH!.
+            echo     Use --force to reinstall.
+            exit /b 0
+        )
+    )
+    if defined INSTALLED_VER (
+        echo Upgrading !APP_NAME! ^(!INSTALLED_VER! -^> !REQ_VERSION!^)...
+    )
+)
 
 set "ARCHIVE_BASE=!APP_NAME!_!REQ_VERSION!_windows_!ARCH!"
 set "ARCHIVE_NAME=!ARCHIVE_BASE!.zip"
