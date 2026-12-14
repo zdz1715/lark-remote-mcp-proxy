@@ -109,6 +109,16 @@ download_file() {
     fi
 }
 
+download_with_progress() {
+    local src="$1"
+    local dst="$2"
+    if [ "$DOWNLOADER" = "curl" ]; then
+        curl -fL --progress-bar -o "$dst" "$src"
+    else
+        wget -q --show-progress -O "$dst" "$src" 2>/dev/null || wget -O "$dst" "$src"
+    fi
+}
+
 parse_json_key() {
     local payload="$1"
     local key="$2"
@@ -148,7 +158,7 @@ archive_path="${STAGING_DIR}/${archive_name}"
 checksums_path="${STAGING_DIR}/checksums.txt"
 
 echo "⠋ Downloading ${archive_name}..."
-if ! download_file "$archive_url" "$archive_path"; then
+if ! download_with_progress "$archive_url" "$archive_path"; then
     echo "Fatal: Failed to download ${archive_url}." >&2
     exit 1
 fi

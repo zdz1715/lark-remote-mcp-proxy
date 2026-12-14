@@ -1,80 +1,169 @@
 #
-# lark-remote-mcp-proxy - Windows Installer Script (PowerShell)
-#
-# Downloads, verifies SHA-256 checksum, installs lark-remote-mcp-proxy.exe,
-# and optionally adds the install directory to the user's Path.
+# lark-remote-mcp-proxy - Windows Installer Script (PowerShell 5.1+ / 7+)
 #
 # Usage:
 #   irm https://raw.githubusercontent.com/zdz1715/lark-remote-mcp-proxy/main/scripts/install.ps1 | iex
-#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/zdz1715/lark-remote-mcp-proxy/main/scripts/install.ps1))) -Version v0.1.0
+#   $env:VERSION="v0.1.0"; irm https://raw.githubusercontent.com/zdz1715/lark-remote-mcp-proxy/main/scripts/install.ps1 | iex
 #
 
-param(
-    [string]$Dir = "",
-    [string]$Version = "",
-    [switch]$NoPath,
-    [string]$Repo = "zdz1715/lark-remote-mcp-proxy"
-)
-
 $ErrorActionPreference = "Stop"
-$AppName = "lark-remote-mcp-proxy"
+Set-StrictMode -Version Latest
 
-if ([string]::IsNullOrWhiteSpace($Dir)) {
-    if (-not [string]::IsNullOrWhiteSpace($env:INSTALL_DIR)) {
-        $Dir = $env:INSTALL_DIR
+if ($ExecutionContext.SessionState.LanguageMode -ne 'ConstrainedLanguage') {
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    } catch {
+        # Ignore failure, TLS 1.2 might already be default or restricted.
+    }
+}
+
+$hasPath = ($null -ne $MyInvocation.MyCommand) -and ($null -ne $MyInvocation.MyCommand.PSObject.Properties['Path'])
+$scriptPath = if ($hasPath) { $MyInvocation.MyCommand.Path } else { $null }
+$isSourced = [string]::IsNullOrEmpty($scriptPath) -or ($MyInvocation.InvocationName -eq '.')
+
+$script:stagingDir = $null
+$script:installExitCode = 0
+
+function Fail-Install {
+    param([string]$Message)
+    Write-Error $Message -ErrorAction Continue
+    if ($isSourced) {
+        throw $Message
     } else {
-        $Dir = Join-Path $env:LOCALAPPDATA "Programs\$AppName"
+        $script:installExitCode = 1
     }
 }
 
-if ([string]::IsNullOrWhiteSpace($Version) -and -not [string]::IsNullOrWhiteSpace($env:VERSION)) {
-    $Version = $env:VERSION
-}
+function Invoke-Install {
+    param($ScriptArgs)
 
-Write-Host "Detecting system environment..."
+    $appName = "lark-remote-mcp-proxy"
+    $repo = if (-not [string]::IsNullOrWhiteSpace($env:REPO)) { $env:REPO } else { "zdz1715/lark-remote-mcp-proxy" }
+    $targetDir = if (-not [string]::IsNullOrWhiteSpace($env:INSTALL_DIR)) { $env:INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\$appName" }
+    $version = if (-not [string]::IsNullOrWhiteSpace($env:VERSION)) { $env:VERSION } else { "" }
+    $noPath = $false
 
-$archRaw = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
-switch ($archRaw) {
-    "x64"   { $arch = "amd64" }
-    "amd64" { $arch = "amd64" }
-    "arm64" { $arch = "arm64" }
-    default {
-        Write-Error "Unsupported architecture: $archRaw. Supported: amd64, arm64."
-        exit 1
+    for ($i = 0; $i -lt $ScriptArgs.Count; $i++) {
+        $arg = $ScriptArgs[$i]
+        switch ($arg) {
+            { $_ -eq "-d" -or $_ -eq "--dir" -or $_ -eq "-Dir" } {
+                if ($i + 1 -lt $ScriptArgs.Count) {
+                    $targetDir = $ScriptArgs[$i + 1]
+                    $i++
+                } else {
+                    Fail-Install "Error: Missing value for $arg option."
+                    return
+                }
+            }
+            { $_ -eq "-v" -or $_ -eq "--version" -or $_ -eq "-Version" } {
+                if ($i + 1 -lt $ScriptArgs.Count) {
+                    $version = $ScriptArgs[$i + 1]
+                    $i++
+                } else {
+                    Fail-Install "Error: Missing value for $arg option."
+                    return
+                }
+            }
+            { $_ -eq "--no-path" -or $_ -eq "-NoPath" } {
+                $noPath = $true
+            }
+            { $_ -eq "-h" -or $_ -eq "--help" } {
+                Write-Host "Usage: install.ps1 [options]"
+                Write-Host ""
+                Write-Host "Options:"
+                Write-Host "  -d, --dir <path>      Custom installation directory (default: %LOCALAPPDATA%\Programs\$appName)"
+                Write-Host "  -v, --version <tag>   Specific release version (e.g. v0.1.0; default: latest)"
+                Write-Host "  --no-path             Do not add the install directory to user Path"
+                Write-Host "  -h, --help            Display this help message"
+                $script:installExitCode = 0
+                return
+            }
+            default {
+                Fail-Install "Error: Unknown parameter: $arg"
+                return
+            }
+        }
     }
-}
 
-Write-Host "OK: Platform detected: windows_$arch"
-
-if ([string]::IsNullOrWhiteSpace($Version)) {
-    Write-Host "Querying latest release..."
-    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers @{ "User-Agent" = $AppName }
-    $Version = $release.tag_name
-    if ([string]::IsNullOrWhiteSpace($Version)) {
-        Write-Error "Failed to determine latest release tag from GitHub API."
-        exit 1
+    # 1. Detect Architecture (compatible with Windows PowerShell 5.1 & PowerShell 7+)
+    Write-Host "Detecting system environment..."
+    $archRaw = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    $archUpper = if ($null -ne $archRaw) { $archRaw.ToUpperInvariant() } else { "" }
+    if ($archUpper -eq "AMD64" -or $archUpper -eq "X64") {
+        $arch = "amd64"
+    } elseif ($archUpper -eq "ARM64") {
+        $arch = "arm64"
+    } else {
+        Fail-Install "Fatal: Unsupported CPU architecture: $archRaw. Supported: amd64, arm64."
+        return
     }
-}
+    Write-Host "OK: Platform detected: windows_$arch"
 
-Write-Host "OK: Target version: $Version"
+    # 2. Resolve Version
+    if ([string]::IsNullOrWhiteSpace($version)) {
+        Write-Host "Querying latest release..."
+        try {
+            $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/latest" -Headers @{ "User-Agent" = $appName }
+            $version = $release.tag_name
+        } catch {
+            Fail-Install "Fatal: Failed to query latest release from GitHub API. Check network/proxy or set `$env:VERSION. Details: $_"
+            return
+        }
+        if ([string]::IsNullOrWhiteSpace($version)) {
+            Fail-Install "Fatal: Could not parse latest release tag from GitHub API."
+            return
+        }
+    }
+    Write-Host "OK: Target version: $version"
 
-$archiveBase = "${AppName}_${Version}_windows_${arch}"
-$archiveName = "${archiveBase}.zip"
-$releaseBaseUrl = "https://github.com/$Repo/releases/download/$Version"
-$archiveUrl = "$releaseBaseUrl/$archiveName"
-$checksumsUrl = "$releaseBaseUrl/checksums.txt"
+    $archiveBase = "${appName}_${version}_windows_${arch}"
+    $archiveName = "${archiveBase}.zip"
+    $releaseBaseUrl = "https://github.com/$repo/releases/download/$version"
+    $archiveUrl = "$releaseBaseUrl/$archiveName"
+    $checksumsUrl = "$releaseBaseUrl/checksums.txt"
 
-$stagingDir = Join-Path ([System.IO.Path]::GetTempPath()) ("${AppName}-install-" + [System.Guid]::NewGuid().ToString("N"))
-New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
+    # 3. Staging Directory & Download (with progress bar)
+    $stagingDir = Join-Path ([System.IO.Path]::GetTempPath()) ("${appName}-install-" + [System.Guid]::NewGuid().ToString("N"))
+    try {
+        New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
+    } catch {
+        Fail-Install "Fatal: Failed to create staging directory at $stagingDir. Details: $_"
+        return
+    }
+    $script:stagingDir = $stagingDir
 
-try {
     $archivePath = Join-Path $stagingDir $archiveName
     $checksumsPath = Join-Path $stagingDir "checksums.txt"
 
     Write-Host "Downloading $archiveName..."
-    Invoke-WebRequest -Uri $archiveUrl -OutFile $archivePath -UseBasicParsing
-    Invoke-WebRequest -Uri $checksumsUrl -OutFile $checksumsPath -UseBasicParsing
+    $curlExe = Get-Command curl.exe -ErrorAction SilentlyContinue
+    try {
+        if ($null -ne $curlExe) {
+            & $curlExe.Source -fL --progress-bar -o $archivePath $archiveUrl
+            if ($LASTEXITCODE -ne 0) {
+                throw "curl.exe exited with code $LASTEXITCODE"
+            }
+            & $curlExe.Source -fsSL -o $checksumsPath $checksumsUrl
+            if ($LASTEXITCODE -ne 0) {
+                throw "curl.exe failed to download checksums.txt (exit code $LASTEXITCODE)"
+            }
+        } else {
+            $prevProgress = $ProgressPreference
+            try {
+                $ProgressPreference = 'Continue'
+                Invoke-WebRequest -Uri $archiveUrl -OutFile $archivePath -UseBasicParsing
+                $ProgressPreference = 'SilentlyContinue'
+                Invoke-WebRequest -Uri $checksumsUrl -OutFile $checksumsPath -UseBasicParsing
+            } finally {
+                $ProgressPreference = $prevProgress
+            }
+        }
+    } catch {
+        Fail-Install "Fatal: Failed to download release artifacts from $releaseBaseUrl. Details: $_"
+        return
+    }
 
+    # 4. SHA-256 Verification
     $expectedHash = ""
     foreach ($line in Get-Content -Path $checksumsPath) {
         if ($line -match "^\s*([0-9a-fA-F]{64})\s+\*?(.+?)\s*$") {
@@ -84,42 +173,76 @@ try {
             }
         }
     }
-
     if ([string]::IsNullOrWhiteSpace($expectedHash)) {
-        Write-Error "Could not find checksum entry for $archiveName in checksums.txt."
-        exit 1
+        Fail-Install "Fatal: Could not find checksum entry for $archiveName in checksums.txt."
+        return
     }
 
-    $actualHash = (Get-FileHash -Path $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $actualHash = $null
+    if ($ExecutionContext.SessionState.LanguageMode -ne 'ConstrainedLanguage') {
+        try {
+            $actualHash = (Get-FileHash -Path $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+        } catch {
+            # Fallback to certutil below
+        }
+    }
+    if ($null -eq $actualHash) {
+        try {
+            $certutilOut = certutil -hashfile $archivePath SHA256
+            if ($LASTEXITCODE -eq 0 -and $certutilOut.Count -ge 2) {
+                $actualHash = ($certutilOut[1] -replace '\s').ToLowerInvariant()
+            }
+        } catch {
+            # Handled below
+        }
+    }
+    if ($null -eq $actualHash) {
+        Fail-Install "Fatal: Failed to compute SHA-256 hash for $archiveName."
+        return
+    }
     if ($actualHash -ne $expectedHash) {
-        Write-Error "SHA-256 checksum mismatch for $archiveName. Expected: $expectedHash, Actual: $actualHash"
-        exit 1
+        Fail-Install "Security Halt: SHA-256 checksum mismatch for $archiveName. Expected: $expectedHash, Actual: $actualHash"
+        return
     }
     Write-Host "OK: Download complete and SHA-256 verified."
 
+    # 5. Extract, Place Binary & Unblock
     Write-Host "Extracting binary..."
-    Expand-Archive -Path $archivePath -DestinationPath $stagingDir -Force
-
-    $extractedBinary = Join-Path $stagingDir "$archiveBase\$AppName.exe"
-    if (-not (Test-Path $extractedBinary)) {
-        Write-Error "Expected binary not found at $extractedBinary."
-        exit 1
+    try {
+        Expand-Archive -Path $archivePath -DestinationPath $stagingDir -Force
+    } catch {
+        Fail-Install "Fatal: Failed to extract $archiveName. Details: $_"
+        return
     }
 
-    New-Item -ItemType Directory -Path $Dir -Force | Out-Null
-    $binaryPath = Join-Path $Dir "$AppName.exe"
-    Copy-Item -Path $extractedBinary -Destination $binaryPath -Force
+    $extractedBinary = Join-Path $stagingDir "$archiveBase\$appName.exe"
+    if (-not (Test-Path $extractedBinary)) {
+        Fail-Install "Fatal: Expected binary not found at $extractedBinary."
+        return
+    }
 
-    Write-Host "OK: Installed $AppName $Version to $binaryPath"
+    $binaryPath = Join-Path $targetDir "$appName.exe"
+    try {
+        if (-not (Test-Path $targetDir)) {
+            New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
+        }
+        Copy-Item -Path $extractedBinary -Destination $binaryPath -Force
+        Unblock-File -Path $binaryPath -ErrorAction SilentlyContinue
+    } catch {
+        Fail-Install "Write Error: Failed to install binary to $binaryPath (is it currently running?). Details: $_"
+        return
+    }
+    Write-Host "OK: Installed $appName $version to $binaryPath"
 
+    # 6. Update User Path
     $addedToPath = $false
-    if (-not $NoPath) {
+    if (-not $noPath) {
         $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
         $entries = @()
         if (-not [string]::IsNullOrWhiteSpace($userPath)) {
             $entries = $userPath.Split(";") | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
         }
-        $normalizedDir = $Dir.TrimEnd("\")
+        $normalizedDir = $targetDir.TrimEnd("\")
         $alreadyInPath = $false
         foreach ($entry in $entries) {
             if ($entry.TrimEnd("\").Equals($normalizedDir, [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -128,28 +251,42 @@ try {
             }
         }
         if (-not $alreadyInPath) {
-            $newUserPath = if ([string]::IsNullOrWhiteSpace($userPath)) { $Dir } else { "$userPath;$Dir" }
+            $newUserPath = if ([string]::IsNullOrWhiteSpace($userPath)) { $targetDir } else { "$userPath;$targetDir" }
             [Environment]::SetEnvironmentVariable("Path", $newUserPath, "User")
-            $env:Path = "$env:Path;$Dir"
+            $env:Path = "$env:Path;$targetDir"
             $addedToPath = $true
-            Write-Host "OK: Added $Dir to user Path."
+            Write-Host "OK: Added $targetDir to user Path."
         }
     }
 
     Write-Host ""
     Write-Host "Next steps:"
-    if ($NoPath) {
+    if ($noPath) {
         Write-Host "  `"$binaryPath`" login"
         Write-Host "  `"$binaryPath`" setup"
     } else {
         if ($addedToPath) {
-            Write-Host "  (Restart your terminal if '$AppName' is not recognized in other windows)"
+            Write-Host "  (Restart your terminal if '$appName' is not recognized in other windows)"
         }
-        Write-Host "  $AppName login"
-        Write-Host "  $AppName setup"
+        Write-Host "  $appName login"
+        Write-Host "  $appName setup"
     }
+
+    $script:installExitCode = 0
+}
+
+try {
+    Invoke-Install $args
 } finally {
-    if (Test-Path $stagingDir) {
-        Remove-Item -Path $stagingDir -Recurse -Force -ErrorAction SilentlyContinue
+    if ($null -ne $script:stagingDir -and (Test-Path $script:stagingDir)) {
+        Remove-Item -Path $script:stagingDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+if ($script:installExitCode -ne 0) {
+    if ($isSourced) {
+        throw "Fatal: Installation failed."
+    } else {
+        exit $script:installExitCode
     }
 }

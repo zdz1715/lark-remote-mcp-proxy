@@ -29,6 +29,11 @@ curl -fsSL https://raw.githubusercontent.com/zdz1715/lark-remote-mcp-proxy/main/
 irm https://raw.githubusercontent.com/zdz1715/lark-remote-mcp-proxy/main/scripts/install.ps1 | iex
 ```
 
+```cmd
+:: Windows CMD
+curl -fsSL https://raw.githubusercontent.com/zdz1715/lark-remote-mcp-proxy/main/scripts/install.cmd -o install.cmd && install.cmd && del install.cmd
+```
+
 ### 方式二：手动下载二进制
 
 前往 [GitHub Releases](https://github.com/zdz1715/lark-remote-mcp-proxy/releases) 下载对应平台压缩包并解压：

@@ -46,13 +46,19 @@ jobs:
           ### macOS / Linux
 
           \`\`\`bash
-          curl -fsSL https://raw.githubusercontent.com/${REPO}/${VERSION}/scripts/install.sh | bash -s -- --version ${VERSION}
+          curl -fsSL https://raw.githubusercontent.com/${REPO}/main/scripts/install.sh | bash -s -- --version ${VERSION}
           \`\`\`
 
           ### Windows (PowerShell)
 
           \`\`\`powershell
-          \$env:VERSION="${VERSION}"; irm https://raw.githubusercontent.com/${REPO}/${VERSION}/scripts/install.ps1 | iex
+          \$env:VERSION="${VERSION}"; irm https://raw.githubusercontent.com/${REPO}/main/scripts/install.ps1 | iex
+          \`\`\`
+
+          ### Windows (CMD)
+
+          \`\`\`cmd
+          set VERSION=${VERSION} && curl -fsSL https://raw.githubusercontent.com/${REPO}/main/scripts/install.cmd -o install.cmd && install.cmd && del install.cmd
           \`\`\`
 
           ---
