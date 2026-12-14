@@ -14,12 +14,10 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/nexuer/log"
@@ -136,7 +134,7 @@ func NewAuthManager(configDir string) *AuthManager {
 			Timeout: 30 * time.Second,
 		},
 		nowFunc:         time.Now,
-		openBrowserFunc: openBrowserMacOS,
+		openBrowserFunc: openBrowser,
 		logWriter:       os.Stderr,
 	}
 }
@@ -269,11 +267,11 @@ func (m *AuthManager) withFileLock(fn func() error) error {
 		_ = lockFile.Close()
 	}()
 
-	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX); err != nil {
-		return fmt.Errorf("acquire flock on %s: %w", m.AuthLockPath(), err)
+	if err := lockFileExclusive(lockFile); err != nil {
+		return fmt.Errorf("acquire lock on %s: %w", m.AuthLockPath(), err)
 	}
 	defer func() {
-		_ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
+		_ = unlockFile(lockFile)
 	}()
 
 	return fn()
@@ -706,10 +704,6 @@ func generateRandomState(numBytes int) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(buf), nil
-}
-
-func openBrowserMacOS(rawURL string) error {
-	return exec.Command("open", rawURL).Run()
 }
 
 func firstNonEmpty(values ...string) string {

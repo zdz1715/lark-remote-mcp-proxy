@@ -1358,9 +1358,68 @@ func TestResolveClientCommand(t *testing.T) {
 	if got := resolveClientCommand("/Users/test/go/bin/lark-remote-mcp-proxy", inPath); got != mcpServerName {
 		t.Fatalf("expected %q when in PATH, got %q", mcpServerName, got)
 	}
-	// Not in PATH (e.g. local debug build / go run) -> fall back to absolute path.
+	// Not in PATH (e.g. local debug build / go run / downloaded binary) -> fall back to absolute path.
 	localBin := "/Users/test/work/lark-remote-mcp-proxy"
 	if got := resolveClientCommand(localBin, notInPath); got != localBin {
 		t.Fatalf("expected %q when not in PATH, got %q", localBin, got)
+	}
+	winBin := `C:\Tools\lark-remote-mcp-proxy\lark-remote-mcp-proxy.exe`
+	if got := resolveClientCommand(winBin, notInPath); got != winBin {
+		t.Fatalf("expected %q when not in PATH on Windows, got %q", winBin, got)
+	}
+}
+
+func TestOpenBrowserCommand(t *testing.T) {
+	url := "https://open.feishu.cn/open-apis/authen/v1/index?app_id=cli_x&state=abc"
+
+	tests := []struct {
+		goos     string
+		wantName string
+		wantArgs []string
+		wantErr  bool
+	}{
+		{
+			goos:     "darwin",
+			wantName: "open",
+			wantArgs: []string{url},
+		},
+		{
+			goos:     "linux",
+			wantName: "xdg-open",
+			wantArgs: []string{url},
+		},
+		{
+			goos:     "windows",
+			wantName: "rundll32",
+			wantArgs: []string{"url.dll,FileProtocolHandler", url},
+		},
+		{
+			goos:    "plan9",
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range tests {
+		name, args, err := openBrowserCommand(tc.goos, url)
+		if tc.wantErr {
+			if err == nil {
+				t.Fatalf("goos=%s: expected error, got nil", tc.goos)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("goos=%s: unexpected error: %v", tc.goos, err)
+		}
+		if name != tc.wantName {
+			t.Fatalf("goos=%s: name = %q, want %q", tc.goos, name, tc.wantName)
+		}
+		if len(args) != len(tc.wantArgs) {
+			t.Fatalf("goos=%s: args = %v, want %v", tc.goos, args, tc.wantArgs)
+		}
+		for i := range args {
+			if args[i] != tc.wantArgs[i] {
+				t.Fatalf("goos=%s: args[%d] = %q, want %q", tc.goos, i, args[i], tc.wantArgs[i])
+			}
+		}
 	}
 }

@@ -1,0 +1,85 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Test & Vet
+        run: |
+          go vet ./...
+          GOOS=linux go vet ./...
+          GOOS=windows go vet ./...
+          go test ./...
+
+      - name: Build release artifacts
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: ./scripts/build.sh
+
+      - name: Generate Release Notes
+        env:
+          REPO: ${{ github.repository }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
+          cat <<EOF > dist/release-notes.md
+          ## 一键安装（推荐）
+
+          ### macOS / Linux
+
+          \`\`\`bash
+          curl -fsSL https://raw.githubusercontent.com/${REPO}/${VERSION}/scripts/install.sh | bash -s -- --version ${VERSION}
+          \`\`\`
+
+          ### Windows (PowerShell)
+
+          \`\`\`powershell
+          \$env:VERSION="${VERSION}"; irm https://raw.githubusercontent.com/${REPO}/${VERSION}/scripts/install.ps1 | iex
+          \`\`\`
+
+          ---
+
+          ## 手动下载二进制
+
+          下载对应平台压缩包解压后，既可**直接通过绝对路径运行** \`login\` / \`setup\`（\`setup\` 会自动写入该二进制的绝对路径），也可将其放入系统 \`PATH\` 后直接运行。
+
+          | 平台 | 架构 | 下载地址 |
+          | :--- | :--- | :--- |
+          | **macOS** | Apple Silicon (M 系列 / arm64) | [lark-remote-mcp-proxy_${VERSION}_darwin_arm64.tar.gz](${BASE_URL}/lark-remote-mcp-proxy_${VERSION}_darwin_arm64.tar.gz) |
+          | **macOS** | Intel (amd64) | [lark-remote-mcp-proxy_${VERSION}_darwin_amd64.tar.gz](${BASE_URL}/lark-remote-mcp-proxy_${VERSION}_darwin_amd64.tar.gz) |
+          | **Linux** | x86_64 (amd64) | [lark-remote-mcp-proxy_${VERSION}_linux_amd64.tar.gz](${BASE_URL}/lark-remote-mcp-proxy_${VERSION}_linux_amd64.tar.gz) |
+          | **Linux** | ARM64 (arm64) | [lark-remote-mcp-proxy_${VERSION}_linux_arm64.tar.gz](${BASE_URL}/lark-remote-mcp-proxy_${VERSION}_linux_arm64.tar.gz) |
+          | **Windows** | x86_64 (amd64) | [lark-remote-mcp-proxy_${VERSION}_windows_amd64.zip](${BASE_URL}/lark-remote-mcp-proxy_${VERSION}_windows_amd64.zip) |
+          | **Windows** | ARM64 (arm64) | [lark-remote-mcp-proxy_${VERSION}_windows_arm64.zip](${BASE_URL}/lark-remote-mcp-proxy_${VERSION}_windows_arm64.zip) |
+          | **校验文件** | SHA-256 | [checksums.txt](${BASE_URL}/checksums.txt) |
+
+          完整使用教程请查看 [README.md](https://github.com/${REPO}/blob/${VERSION}/README.md)。
+          EOF
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: dist/release-notes.md
+          generate_release_notes: true
+          files: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt

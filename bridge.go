@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -87,8 +88,15 @@ func openProxyLogFile(configDir string) (*log.FileWriter, error) {
 }
 
 func detectParentProcessName(ppid int) string {
-	if ppid <= 0 {
+	if ppid <= 0 || runtime.GOOS == "windows" {
 		return ""
+	}
+	if runtime.GOOS == "linux" {
+		if data, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", ppid)); err == nil {
+			if name := strings.TrimSpace(string(data)); name != "" {
+				return filepath.Base(name)
+			}
+		}
 	}
 	out, err := exec.Command("ps", "-o", "comm=", "-p", strconv.Itoa(ppid)).Output()
 	if err != nil {
